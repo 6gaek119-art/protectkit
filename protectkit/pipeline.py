@@ -1,0 +1,119 @@
+"""전체 보호 순서: 안전 점검 → 얼굴 보호 → AI 편집·딥페이크 방해 → 워터마크 + 증명서."""
+from __future__ import annotations
+
+import importlib.util
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional, Sequence
+
+import numpy as np
+from PIL import Image
+
+from . import mark, proof, safety
+
+
+def has_face() -> bool:
+    return importlib.util.find_spec("torch") is not None and importlib.util.find_spec("facenet_pytorch") is not None
+
+
+def has_edit() -> bool:
+    return all(importlib.util.find_spec(m) is not None for m in ("torch", "diffusers", "transformers"))
+
+
+@dataclass
+class Options:
+    face: bool = False
+    edit: bool = False
+    edit_targets: Sequence[str] = ("sd", "clip", "siglip")
+    strength: str = "medium"
+    max_side: int = 1280
+    sign: bool = True          # 워터마크 + 증명서 (공용 서버 모드에서는 끔)
+    label: str = ""
+
+
+@dataclass
+class Result:
+    image: Image.Image
+    proof: Optional[dict]
+    notes: List[str] = field(default_factory=list)
+    ai_view_before: Optional[Image.Image] = None
+    ai_view_after: Optional[Image.Image] = None
+
+
+_cache: Dict[str, object] = {}
+
+
+def _face_shield():
+    if "face" not in _cache:
+        from .face import FaceShield
+        _cache["face"] = FaceShield()
+    return _cache["face"]
+
+
+def _edit_shield(targets: Sequence[str]):
+    k = "edit:" + ",".join(targets)
+    if k not in _cache:
+        from .edit import EditShield
+        _cache[k] = EditShield(targets)
+    return _cache[k]
+
+
+def _verdict(score: float) -> str:
+    return "강함" if score >= 0.5 else ("보통" if score >= 0.25 else "약함")
+
+
+def protect(img: Image.Image, opts: Options, key=None,
+            progress: Optional[Callable[[float, str], None]] = None) -> Result:
+    def step(frac, msg):
+        if progress:
+            progress(frac, msg)
+
+    step(0.0, "안전 점검 중")
+    clean, notes = safety.sanitize(img, opts.max_side)
+    done = []
+    res = Result(clean, None, notes)
+
+    if opts.face:
+        if not has_face():
+            notes.append("⚠️ 얼굴 보호 모듈이 설치되지 않아 건너뛰었어요 (pip install \"protectkit[face]\")")
+        else:
+            step(0.05, "얼굴 보호 모델 불러오는 중")
+            out, sims = _face_shield().protect(clean, opts.strength,
+                                               progress=lambda i, n: step(0.05 + 0.4 * i / n, "얼굴 보호 중"))
+            if sims:
+                clean = out
+                done.append("face")
+                for i, s in enumerate(sims, 1):
+                    notes.append(f"🛡️ 얼굴 {i}: 원본과의 유사도 {s:.2f} (낮을수록 보호 강함)")
+            else:
+                notes.append("얼굴을 찾지 못해 얼굴 보호는 건너뛰었어요")
+
+    if opts.edit:
+        if not has_edit():
+            notes.append("⚠️ 편집 방지 모듈이 설치되지 않아 건너뛰었어요 (pip install \"protectkit[edit]\")")
+        else:
+            step(0.45, "편집 방지 모델 불러오는 중")
+            r = _edit_shield(tuple(opts.edit_targets)).protect(
+                clean, opts.strength, progress=lambda i, n: step(0.45 + 0.45 * i / n, "AI 편집·딥페이크 방해 중"))
+            clean = r.image
+            done.append("edit")
+            from .edit import TARGETS
+            for name, s in r.scores.items():
+                notes.append(f"🛡️ {TARGETS.get(name, name)} 교란도 {s:.0%} ({_verdict(s)})")
+            res.ai_view_before, res.ai_view_after = r.ai_view_before, r.ai_view_after
+
+    arr = np.asarray(clean)
+    if opts.sign:
+        step(0.92, "워터마크와 증명서 만드는 중")
+        key = key or proof.load_or_create_key()
+        owner = proof.owner_id_of(proof.pub_bytes(key))
+        arr = mark.embed(arr, owner)
+        det = mark.extract(arr)
+        notes.append("✅ 보이지 않는 워터마크를 넣었어요 (크기 변경·자르기에 강한 2중 구조)"
+                     if det.found and det.owner_id == owner.hex() else "⚠️ 워터마크 확인에 실패했어요")
+        res.proof = proof.make_cert(arr, key, opts.label, done + ["watermark"])
+        notes.append("✅ 전자서명된 원본 증명서를 만들었어요 (.proof.json - 따로 보관하세요)")
+
+    res.image = Image.fromarray(arr)
+    res.notes = notes
+    step(1.0, "완료")
+    return res

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "protectkit"
+dynamic = ["version"]
+description = "딥페이크·AI 사진 악용 방지 올인원 도구 (안전 점검 + AI 방해 + 원본 증명)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "Pillow",
+  "opencv-python-headless",
+  "cryptography",
+]
+
+[project.optional-dependencies]
+face = ["torch>=2.1", "facenet-pytorch==2.6.0"]
+edit = ["torch>=2.1", "diffusers>=0.30", "transformers>=4.44", "accelerate"]
+app = ["gradio>=4.44,<6"]
+all = ["protectkit[face,edit,app]"]
+test = ["pytest>=7"]
+
+[project.scripts]
+protectkit = "protectkit.cli:main"
+
+[tool.setuptools]
+packages = ["protectkit"]
+
+[tool.setuptools.dynamic]
+version = { attr = "protectkit.__version__" }
+
+[tool.pytest.ini_options]
+markers = ["ai: AI 모델을 내려받아 실행하는 느린 테스트"]
+addopts = "-m 'not ai'"

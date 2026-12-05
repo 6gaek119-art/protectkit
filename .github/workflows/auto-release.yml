@@ -1,0 +1,76 @@
+# 5일 주기 자동 개선 흐름:
+#   Claude 예약 작업이 개선 코드를 auto/vX.Y.Z 브랜치에 올림
+#   → 이 워크플로가 전체 테스트 실행
+#   → 통과하면 main 에 합치고 새 버전 릴리스 (+ Hugging Face Space 갱신)
+#   → 실패하면 배포하지 않고 이슈로 알림
+name: Auto release
+
+on:
+  push:
+    branches: ["auto/**"]
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[test]"
+      - run: pytest -q
+
+  ai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install --extra-index-url https://download.pytorch.org/whl/cpu ".[face,edit,test]"
+      - run: pytest -q -m ai
+
+  merge:
+    needs: [core, ai]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: echo "version=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('protectkit/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+      - name: Merge into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout main
+          git merge --no-ff "origin/${GITHUB_REF_NAME}" -m "Auto release v${{ steps.v.outputs.version }}"
+          git push origin main
+
+  release:
+    needs: merge
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.merge.outputs.version }}
+    secrets: inherit
+
+  notify-failure:
+    needs: [core, ai, merge]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "자동 개선 실패: ${GITHUB_REF_NAME}" \
+            --body "테스트를 통과하지 못해 배포하지 않았어요. 로그: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID — 다음 예약 작업에서 고칩니다."

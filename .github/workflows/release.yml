@@ -1,0 +1,71 @@
+# 릴리스: GitHub Releases (설치 파일 첨부) + Hugging Face Space 자동 갱신
+# 수동 실행: v1.0.0 같은 태그를 푸시하거나 Actions 탭에서 실행
+# Hugging Face 배포를 켜려면 저장소 Settings → Secrets and variables → Actions 에서
+#   Secret  HF_TOKEN  = Hugging Face 쓰기 토큰
+#   Variable HF_SPACE = 계정명/protectkit
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  github:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - id: v
+        run: echo "version=$(python -c "import re;print(re.search(r'__version__ = \"(.+?)\"', open('protectkit/__init__.py').read()).group(1))")" >> "$GITHUB_OUTPUT"
+      - run: pip install build && python -m build
+      - name: Release notes from CHANGELOG
+        run: |
+          python - <<'EOF'
+          import re
+          v = "${{ steps.v.outputs.version }}"
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(rf"## \[?v?{re.escape(v)}\]?.*?\n(.*?)(?=\n## |\Z)", text, re.S)
+          open("NOTES.md", "w", encoding="utf-8").write(m.group(1).strip() if m else f"ProtectKit {v}")
+          EOF
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="v${{ steps.v.outputs.version }}"
+          if gh release view "$V" >/dev/null 2>&1; then echo "already released"; exit 0; fi
+          gh release create "$V" dist/* --target main --title "ProtectKit $V" --notes-file NOTES.md
+
+  huggingface:
+    needs: github
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      HF_SPACE: ${{ vars.HF_SPACE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Skip if not configured
+        if: env.HF_TOKEN == '' || env.HF_SPACE == ''
+        run: echo "HF_TOKEN / HF_SPACE 가 설정되지 않아 Hugging Face 배포를 건너뜁니다."
+      - name: Deploy Space
+        if: env.HF_TOKEN != '' && env.HF_SPACE != ''
+        run: |
+          pip install huggingface_hub
+          python deploy/hf_space.py
