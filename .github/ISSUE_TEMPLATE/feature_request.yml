@@ -1,0 +1,25 @@
+name: 💡 기능 제안
+description: 사진 보호를 더 좋게 만들 아이디어
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ProtectKit은 **방어용 도구**입니다. 합성물 생성, 타인 사진 수집·분석 기능은 받지 않습니다.
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 문제를 해결하고 싶나요?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 제안하는 방법
+  - type: checkboxes
+    id: check
+    attributes:
+      label: 확인
+      options:
+        - label: ROADMAP.md 에 같은 항목이 없는지 확인했어요
+          required: true

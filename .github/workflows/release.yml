@@ -48,8 +48,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V="v${{ steps.v.outputs.version }}"
-          if gh release view "$V" >/dev/null 2>&1; then echo "already released"; exit 0; fi
-          gh release create "$V" dist/* --target main --title "ProtectKit $V" --notes-file NOTES.md
+          if gh release view "$V" >/dev/null 2>&1; then
+            # 웹에서 먼저 만든 릴리스에도 설치 파일을 첨부
+            gh release upload "$V" dist/* --clobber
+          else
+            gh release create "$V" dist/* --target main --title "ProtectKit $V" --notes-file NOTES.md
+          fi
 
   huggingface:
     needs: github

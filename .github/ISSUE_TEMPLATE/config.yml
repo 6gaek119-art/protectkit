@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🆘 디지털 성범죄 피해 상담 (국번 없이 1366)
+    url: https://d4u.stop.or.kr
+    about: 피해를 입으셨다면 이곳이 아닌 디지털성범죄피해자지원센터에 바로 연락하세요. 24시간 상담·삭제 지원.
+  - name: 🔒 보안 취약점 제보
+    url: https://github.com/6gaek119-art/protectkit/security/advisories/new
+    about: 취약점은 공개 이슈 대신 비공개로 제보해 주세요.

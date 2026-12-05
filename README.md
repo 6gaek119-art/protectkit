@@ -1,7 +1,33 @@
-# 🛡️ ProtectKit — 딥페이크·AI 사진 악용 방지 올인원 도구
+<div align="center">
 
-누군가 **내 사진을 ChatGPT 같은 AI에 올려 딥페이크나 합성을 요청하는 상황**에 대비해,
-SNS에 사진을 올리기 전에 여러 겹의 보호를 걸어 두는 무료 오픈소스 도구입니다.
+<img src="docs/banner.svg" alt="ProtectKit — 딥페이크·AI 사진 악용 방지 올인원 도구" width="100%">
+
+[![CI](https://github.com/6gaek119-art/protectkit/actions/workflows/ci.yml/badge.svg)](https://github.com/6gaek119-art/protectkit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/6gaek119-art/protectkit?color=4f8cff&label=release)](https://github.com/6gaek119-art/protectkit/releases/latest)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](#설치)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
+[![Auto update](https://img.shields.io/badge/auto%20update-every%205%20days-8b5cf6)](ROADMAP.md)
+
+**누군가 내 사진을 ChatGPT 같은 AI에 올려 딥페이크를 요청하는 상황에 대비해,<br>
+SNS에 올리기 전에 여러 겹의 보호를 걸어 두는 무료 오픈소스 도구**
+
+[**⬇️ 다운로드**](https://github.com/6gaek119-art/protectkit/releases/latest) ·
+[**🚀 빠른 시작**](#설치) ·
+[**⚖️ 법적 고지**](LEGAL.md) ·
+[**🗺️ 로드맵**](ROADMAP.md) ·
+[**📝 변경 내역**](CHANGELOG.md) ·
+[**🆘 피해 지원 1366**](#피해를-입었다면)
+
+</div>
+
+<table>
+<tr>
+<td width="25%" align="center"><b>🔍 안전 점검</b><br><sub>위치·기종 정보 제거<br>해상도 축소, 얼굴 노출 경고</sub></td>
+<td width="25%" align="center"><b>🧠 AI 방해</b><br><sub>CLIP·SigLIP·SD·FLUX<br>인코더 동시 교란</sub></td>
+<td width="25%" align="center"><b>🙂 얼굴 보호</b><br><sub>얼굴 인식 모델이<br>다른 사람으로 인식</sub></td>
+<td width="25%" align="center"><b>🔏 원본 증명</b><br><sub>크롭에도 버티는 워터마크<br>+ 전자서명 증명서</sub></td>
+</tr>
+</table>
 
 > ⚠️ 본인 사진 또는 동의를 받은 사진에만 사용하세요.
 > **완벽한 차단은 불가능합니다.** 이 도구는 악용을 *어렵게* 만들고, 악용되었을 때 *증명*할 수 있게 해 줍니다.
@@ -138,6 +164,11 @@ protectkit verify 의심사진.jpg -p protected/         # 확인
   stabilityai/sd-vae-ft-mse(MIT), FLUX.1-schnell VAE(Apache-2.0), openai/clip-vit-base-patch16(MIT),
   google/siglip-base-patch16-224(Apache-2.0)
 - 얼굴 인식 가중치의 데이터셋 조건 때문에 **유료 판매에는 사용할 수 없습니다.** 무료 배포는 가능합니다.
+
+## 기여하기
+
+버그 제보, 기능 제안, 코드 기여 모두 환영합니다. [기여 가이드](CONTRIBUTING.md)와 [행동 강령](CODE_OF_CONDUCT.md)을 먼저 읽어 주세요.
+보안 취약점은 공개 이슈 대신 [보안 정책](SECURITY.md)에 따라 제보해 주세요.
 
 ## 참고한 연구
 
