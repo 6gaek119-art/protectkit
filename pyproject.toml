@@ -17,8 +17,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-face = ["torch>=2.1", "facenet-pytorch==2.6.0"]
-edit = ["torch>=2.1", "diffusers>=0.30", "transformers>=4.44", "accelerate"]
+# facenet-pytorch 는 torch<2.3 으로 고정돼 있어 최신 torch 와 충돌하므로 따로 설치:
+#   pip install --no-deps facenet-pytorch==2.6.0
+face = ["torch>=2.6", "torchvision", "requests", "tqdm"]
+edit = ["torch>=2.6", "diffusers>=0.30", "transformers>=4.44", "accelerate"]
 app = ["gradio>=4.44,<6"]
 all = ["protectkit[face,edit,app]"]
 test = ["pytest>=7"]

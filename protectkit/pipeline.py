@@ -74,7 +74,7 @@ def protect(img: Image.Image, opts: Options, key=None,
 
     if opts.face:
         if not has_face():
-            notes.append("⚠️ 얼굴 보호 모듈이 설치되지 않아 건너뛰었어요 (pip install \"protectkit[face]\")")
+            notes.append("⚠️ 얼굴 보호 모듈이 설치되지 않아 건너뛰었어요 (pip install \"protectkit[face]\" 후 pip install --no-deps facenet-pytorch==2.6.0)")
         else:
             step(0.05, "얼굴 보호 모델 불러오는 중")
             out, sims = _face_shield().protect(clean, opts.strength,

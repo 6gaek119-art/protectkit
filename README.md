@@ -79,6 +79,7 @@ Python 3.10 ~ 3.12
 git clone https://github.com/6gaek119-art/protectkit.git
 cd protectkit
 pip install ".[all]"          # 전체 기능 (AI 모델 포함, 수 GB)
+pip install --no-deps facenet-pytorch==2.6.0   # 얼굴 보호용 (버전 충돌 방지를 위해 따로 설치)
 # pip install ".[app]"        # 안전 점검 + 원본 증명만 (가벼움)
 ```
 

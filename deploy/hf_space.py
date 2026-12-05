@@ -24,9 +24,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (t / "requirements.txt").write_text(
         "--extra-index-url https://download.pytorch.org/whl/cpu\n"
         "numpy\nPillow\nopencv-python-headless\ncryptography\n"
-        "torch>=2.1\nfacenet-pytorch==2.6.0\ndiffusers>=0.30\ntransformers>=4.44\naccelerate\n",
+        "torch>=2.6\ntorchvision\nrequests\ntqdm\ndiffusers>=0.30\ntransformers>=4.44\naccelerate\n",
         encoding="utf-8",
     )
+    # facenet-pytorch 는 torch 버전 고정을 피하려고 먼저 설치하고, 이후 requirements 가 최신 torch 로 올린다
+    (t / "pre-requirements.txt").write_text("facenet-pytorch==2.6.0\n", encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     front = (
         "---\ntitle: ProtectKit\nemoji: 🛡️\ncolorFrom: blue\ncolorTo: indigo\n"
