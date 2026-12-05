@@ -5,6 +5,7 @@ SNS에 사진을 올리기 전에 여러 겹의 보호를 걸어 두는 무료 �
 
 > ⚠️ 본인 사진 또는 동의를 받은 사진에만 사용하세요.
 > **완벽한 차단은 불가능합니다.** 이 도구는 악용을 *어렵게* 만들고, 악용되었을 때 *증명*할 수 있게 해 줍니다.
+> 목적, 허용·금지되는 이용, 관련 법률, 책임의 한계, 개인정보 처리는 **[법적 고지 (LEGAL.md)](LEGAL.md)**를 꼭 읽어 주세요.
 
 ---
 
@@ -75,7 +76,7 @@ ChatGPT, Gemini 같은 AI에 사진을 올리고 "이 사람을 ○○하게 바
 Python 3.10 ~ 3.12
 
 ```bash
-git clone https://github.com/<계정>/protectkit.git
+git clone https://github.com/6gaek119-art/protectkit.git
 cd protectkit
 pip install ".[all]"          # 전체 기능 (AI 모델 포함, 수 GB)
 # pip install ".[app]"        # 안전 점검 + 원본 증명만 (가벼움)
