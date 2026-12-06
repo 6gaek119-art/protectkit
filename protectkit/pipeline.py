@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from . import mark, proof, safety
+from .scoring import independent_notes, verdict as _verdict
 
 
 def has_face() -> bool:
@@ -25,6 +26,7 @@ class Options:
     edit: bool = False
     edit_targets: Sequence[str] = ("sd", "clip", "siglip")
     strength: str = "medium"
+    verify: bool = True        # 보호에 쓰지 않은 별도 모델로 '독립 검증 점수' 측정
     max_side: int = 1280
     sign: bool = True          # 워터마크 + 증명서 (공용 서버 모드에서는 끔)
     label: str = ""
@@ -55,10 +57,6 @@ def _edit_shield(targets: Sequence[str]):
         from .edit import EditShield
         _cache[k] = EditShield(targets)
     return _cache[k]
-
-
-def _verdict(score: float) -> str:
-    return "강함" if score >= 0.5 else ("보통" if score >= 0.25 else "약함")
 
 
 def protect(img: Image.Image, opts: Options, key=None,
@@ -93,12 +91,16 @@ def protect(img: Image.Image, opts: Options, key=None,
         else:
             step(0.45, "편집 방지 모델 불러오는 중")
             r = _edit_shield(tuple(opts.edit_targets)).protect(
-                clean, opts.strength, progress=lambda i, n: step(0.45 + 0.45 * i / n, "AI 편집·딥페이크 방해 중"))
+                clean, opts.strength, progress=lambda i, n: step(0.45 + 0.45 * i / n, "AI 편집·딥페이크 방해 중"),
+                verify=opts.verify)
             clean = r.image
             done.append("edit")
             from .edit import TARGETS
             for name, s in r.scores.items():
                 notes.append(f"🛡️ {TARGETS.get(name, name)} 교란도 {s:.0%} ({_verdict(s)})")
+            if opts.verify:
+                notes += independent_notes(getattr(r, "independent_score", None),
+                                           getattr(r, "independent_error", None))
             res.ai_view_before, res.ai_view_after = r.ai_view_before, r.ai_view_after
 
     arr = np.asarray(clean)

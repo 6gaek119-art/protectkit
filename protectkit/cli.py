@@ -43,6 +43,8 @@ def main(argv=None) -> int:
     p.add_argument("--max-side", type=int, default=1280)
     p.add_argument("--png", action="store_true", help="PNG 로 저장 (AI 보호를 켰다면 권장)")
     p.add_argument("--no-sign", action="store_true", help="워터마크·증명서 생략")
+    p.add_argument("--no-verify", action="store_true",
+                   help="독립 검증 점수 생략 (검증용 모델 약 600MB 다운로드·계산 시간 절약)")
 
     v = sub.add_parser("verify", help="의심 이미지 확인")
     v.add_argument("image")
@@ -60,7 +62,8 @@ def main(argv=None) -> int:
         for f in files:
             opts = Options(face=a.face or a.all, edit=a.edit or a.all,
                            edit_targets=tuple(t.strip() for t in a.targets.split(",") if t.strip()),
-                           strength=a.strength, max_side=a.max_side, sign=not a.no_sign, label=f.name)
+                           strength=a.strength, max_side=a.max_side, sign=not a.no_sign, label=f.name,
+                           verify=not a.no_verify)
             r = protect(Image.open(f), opts, key)
             png = a.png or opts.face or opts.edit
             dst = out / (f"{f.stem}_protected" + (".png" if png else ".jpg"))

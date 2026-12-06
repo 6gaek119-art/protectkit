@@ -69,6 +69,10 @@ ChatGPT, Gemini 같은 AI에 사진을 올리고 "이 사람을 ○○하게 바
 ### 직접 효과 확인하기
 
 결과 화면의 **"보호 전/후: AI가 읽은 모습"**에서 오픈소스 인코더 기준의 효과를 바로 볼 수 있습니다.
+
+결과에는 **독립 검증 점수**도 함께 표시됩니다. 보호에 쓴 모델로 잰 교란도는 "문제를 보고 푼 점수"라 실제보다 높게 나오기 쉬워서,
+보호에 **전혀 쓰지 않은** 별도 모델(CLIP ViT-B/32)로 한 번 더 잰 값입니다. 처음 보는 모델에 효과가 얼마나 전이되는지 보여 주므로
+기존 점수보다 낮게 나오는 것이 정상이며, 비공개 AI에서의 효과를 가늠하는 **참고치일 뿐 보장은 아닙니다.**
 비공개 AI에서의 효과는 보호한 *본인 사진*을 해당 서비스에 직접 올려 확인해 보세요.
 결과는 서비스마다, 시기마다 다를 수 있습니다.
 
@@ -109,7 +113,7 @@ pip install --no-deps facenet-pytorch==2.6.0   # 얼굴 보호용 (버전 충돌
 # pip install ".[app]"        # 안전 점검 + 원본 증명만 (가벼움)
 ```
 
-AI 보호를 처음 실행할 때 모델 가중치를 자동으로 내려받습니다 (약 2GB).
+AI 보호를 처음 실행할 때 모델 가중치를 자동으로 내려받습니다 (약 2GB, 독립 검증용 모델 포함 시 약 2.6GB).
 GPU(NVIDIA, Apple M 시리즈)가 있으면 자동으로 사용하며, CPU만 있으면 사진 한 장에 수 분 걸릴 수 있습니다.
 
 ## 사용법
@@ -136,6 +140,7 @@ protectkit verify 의심사진.jpg -p protected/         # 확인
 | `--targets sd,clip,siglip,flux` | 편집 방해 대상 선택 (기본 sd,clip,siglip) |
 | `-s low/medium/high` | 보호 강도 |
 | `--no-sign` | 워터마크·증명서 생략 |
+| `--no-verify` | 독립 검증 점수 생략 (검증용 모델 약 600MB 다운로드 절약) |
 
 ## 서명 키 관리 (중요)
 
@@ -162,7 +167,7 @@ protectkit verify 의심사진.jpg -p protected/         # 확인
 - ProtectKit 코드: MIT
 - 사용하는 공개 모델: facenet-pytorch(MIT, 가중치는 VGGFace2·CASIA-WebFace 학습 → 비상업적 연구 조건),
   stabilityai/sd-vae-ft-mse(MIT), FLUX.1-schnell VAE(Apache-2.0), openai/clip-vit-base-patch16(MIT),
-  google/siglip-base-patch16-224(Apache-2.0)
+  google/siglip-base-patch16-224(Apache-2.0), openai/clip-vit-base-patch32(MIT, 독립 검증용)
 - 얼굴 인식 가중치의 데이터셋 조건 때문에 **유료 판매에는 사용할 수 없습니다.** 무료 배포는 가능합니다.
 
 ## 기여하기

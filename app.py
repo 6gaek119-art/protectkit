@@ -35,13 +35,13 @@ INTRO = f"""# 🛡️ ProtectKit {__version__}
 """
 
 
-def run_protect(path, level, use_face, use_edit, use_flux, progress=gr.Progress()):
+def run_protect(path, level, use_face, use_edit, use_flux, use_verify, progress=gr.Progress()):
     if not path:
         raise gr.Error("사진을 먼저 올려 주세요.")
     src = Path(path)
     targets = ("sd", "clip", "siglip") + (("flux",) if use_flux else ())
     opts = Options(face=use_face, edit=use_edit, edit_targets=targets, strength=LEVELS[level],
-                   sign=not PUBLIC, label=src.name)
+                   sign=not PUBLIC, label=src.name, verify=use_verify)
     r = protect(Image.open(src), opts, KEY, progress=lambda f, m: progress(f, desc=m))
     lossless = use_face or use_edit
     img_out = TMP / (f"{src.stem}_protected" + (".png" if lossless else ".jpg"))
@@ -80,6 +80,8 @@ with gr.Blocks(title="ProtectKit - 딥페이크 방지") as demo:
                 edit = gr.Checkbox(label="AI 편집·딥페이크 요청 방해" + ("" if has_edit() else " (모듈 미설치)"),
                                    value=has_edit(), interactive=has_edit())
                 flux = gr.Checkbox(label="최신 FLUX 계열까지 대비 (느림)", value=False, interactive=has_edit())
+                verify = gr.Checkbox(label="독립 검증 점수 표시 (보호에 쓰지 않은 모델로 효과 재확인)",
+                                     value=has_edit(), interactive=has_edit())
                 btn = gr.Button("보호하기", variant="primary")
             with gr.Column():
                 out_img = gr.File(label="보호된 사진 (이걸 올리세요)")
@@ -88,7 +90,7 @@ with gr.Blocks(title="ProtectKit - 딥페이크 방지") as demo:
         with gr.Row():
             before = gr.Image(label="보호 전: AI가 읽은 모습")
             after = gr.Image(label="보호 후: AI가 읽은 모습")
-        btn.click(run_protect, [inp, level, face, edit, flux], [out_img, out_proof, notes, before, after])
+        btn.click(run_protect, [inp, level, face, edit, flux, verify], [out_img, out_proof, notes, before, after])
     if not PUBLIC:
         with gr.Tab("확인하기"):
             with gr.Row():

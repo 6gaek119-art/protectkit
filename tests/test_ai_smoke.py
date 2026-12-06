@@ -16,6 +16,18 @@ def test_edit_shield_runs(photo):
     diff = np.abs(np.asarray(r.image, dtype=int) - np.asarray(img, dtype=int))
     assert diff.max() <= 9 and diff.mean() > 0      # eps 8/255 이내에서 실제로 바뀜
     assert set(r.scores) == {"sd", "clip", "siglip"}
+    # 독립 검증: 보호에 쓰지 않은 모델로 잰 점수가 0~1 범위로 나와야 함
+    assert r.independent_error is None
+    assert r.independent_score is not None and 0.0 <= r.independent_score <= 1.0
+
+
+def test_edit_shield_verify_off(photo):
+    pytest.importorskip("diffusers")
+    pytest.importorskip("transformers")
+    from protectkit.edit import EditShield
+    img = Image.fromarray(photo).resize((160, 208))
+    r = EditShield(("clip",)).protect(img, "low", work_side=128, steps=1, verify=False)
+    assert r.independent_score is None and r.independent_error is None
 
 
 def test_face_shield_no_face(photo):
