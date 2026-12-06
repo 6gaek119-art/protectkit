@@ -7,6 +7,9 @@
    → ChatGPT 같은 멀티모달 AI가 사진 내용을 파악할 때 쓰는 것과 같은 종류의 부품.
      원본과 전혀 다른 내용으로 인식하게 만들어, 비공개 서비스로 효과가 전이될 가능성을 높인다.
 
+보호가 끝나면 보호에 쓰지 않은 별도 모델(CLIP ViT-B/32)로 교란도를 다시 재서
+'독립 검증 점수'로 함께 돌려준다. (처음 보는 모델에 효과가 얼마나 전이되는지 보는 참고치)
+
 필요: pip install "protectkit[edit]"
 """
 from __future__ import annotations
@@ -20,6 +23,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from .ai_common import PRESETS, pick_device, to_array, to_tensor
+from .scoring import VERIFIER_REPO, similarity_to_score
 
 TARGETS = {
     "sd": "Stable Diffusion 인코더",
@@ -35,6 +39,7 @@ class _VAETarget:
 
     def __init__(self, repo, sub, device):
         from diffusers import AutoencoderKL
+        self.repo = repo
         kw = {"subfolder": sub} if sub else {}
         self.m = AutoencoderKL.from_pretrained(repo, **kw).eval().to(device)
         self.m.requires_grad_(False)
@@ -62,16 +67,22 @@ class _VAETarget:
 class _VisionTarget:
     kind = "vision"
 
+    # 이름 → (모델 저장소, 정규화 평균, 표준편차)
+    MODELS = {
+        "clip": ("openai/clip-vit-base-patch16", (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)),
+        "siglip": ("google/siglip-base-patch16-224", (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
+        "verify": (VERIFIER_REPO, (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)),   # 독립 검증 전용
+    }
+
     def __init__(self, name, device):
         from transformers import CLIPVisionModelWithProjection, SiglipVisionModel
-        if name == "clip":
-            self.m = CLIPVisionModelWithProjection.from_pretrained("openai/clip-vit-base-patch16")
-            self.mean, self.std = (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)
-            self.out = lambda o: o.image_embeds
-        else:
-            self.m = SiglipVisionModel.from_pretrained("google/siglip-base-patch16-224")
-            self.mean, self.std = (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)
+        self.repo, self.mean, self.std = self.MODELS[name]
+        if name == "siglip":
+            self.m = SiglipVisionModel.from_pretrained(self.repo)
             self.out = lambda o: o.pooler_output
+        else:
+            self.m = CLIPVisionModelWithProjection.from_pretrained(self.repo)
+            self.out = lambda o: o.image_embeds
         self.m = self.m.eval().to(device)
         self.m.requires_grad_(False)
         self.mean_t = torch.tensor(self.mean, device=device).view(1, 3, 1, 1)
@@ -88,8 +99,7 @@ class _VisionTarget:
         return (F.cosine_similarity(self.embed(x), self.target).mean() + 1) / 2   # 원본과의 유사도 줄이기
 
     def score(self, x):
-        sim = F.cosine_similarity(self.embed(x), self.target).mean().item()
-        return max(0.0, min(1.0, 1.0 - sim))
+        return similarity_to_score(F.cosine_similarity(self.embed(x), self.target).mean().item())
 
 
 @dataclass
@@ -98,6 +108,8 @@ class EditResult:
     scores: Dict[str, float]           # 대상별 교란도 0~1
     ai_view_before: Optional[Image.Image] = None
     ai_view_after: Optional[Image.Image] = None
+    independent_score: Optional[float] = None   # 보호에 쓰지 않은 모델로 잰 교란도 0~1
+    independent_error: Optional[str] = None     # 독립 검증 모델을 못 불러온 경우 이유
 
 
 class EditShield:
@@ -115,6 +127,21 @@ class EditShield:
             else:
                 raise ValueError(f"알 수 없는 대상: {t}")
         self.rng = random.Random(seed)
+        self._verifier = None
+        self._verifier_error: Optional[str] = None
+
+    def _get_verifier(self):
+        """독립 검증 모델은 처음 필요할 때 한 번만 불러온다. 실패해도 보호 자체는 계속한다."""
+        if self._verifier is None and self._verifier_error is None:
+            used = {getattr(t, "repo", None) for t in self.targets}
+            if VERIFIER_REPO in used:
+                self._verifier_error = "보호 대상과 같은 모델이라 독립 검증이 될 수 없어요"
+            else:
+                try:
+                    self._verifier = _VisionTarget("verify", self.device)
+                except Exception as e:   # 네트워크 끊김 등
+                    self._verifier_error = f"{type(e).__name__}: {e}"[:200]
+        return self._verifier
 
     def _augment(self, x):
         _, _, H, W = x.shape
@@ -125,8 +152,12 @@ class EditShield:
         return x
 
     def protect(self, img: Image.Image, strength: str = "medium", work_side: Optional[int] = None,
-                progress: Optional[Callable[[int, int], None]] = None, steps: Optional[int] = None) -> EditResult:
-        """작업 해상도에서 노이즈를 계산한 뒤 원본 해상도로 키워서 적용한다."""
+                progress: Optional[Callable[[int, int], None]] = None, steps: Optional[int] = None,
+                verify: bool = True) -> EditResult:
+        """작업 해상도에서 노이즈를 계산한 뒤 원본 해상도로 키워서 적용한다.
+
+        verify=True 이면 보호에 쓰지 않은 별도 모델로 교란도를 다시 재서 independent_score 에 담는다.
+        """
         cfg = PRESETS[strength]
         steps = steps or cfg["steps"]
         work_side = work_side or (512 if self.device.type == "cpu" else 768)
@@ -176,4 +207,13 @@ class EditShield:
             if vae is not None:
                 before = Image.fromarray(to_array(vae.view(x)))
                 after = Image.fromarray(to_array(vae.view(xc)))
-        return EditResult(out_img, scores, before, after)
+
+            ind_score = ind_error = None
+            if verify:
+                ver = self._get_verifier()     # 최적화 루프에는 절대 들어가지 않음 → 진짜 '처음 보는' 모델
+                if ver is not None:
+                    ver.prepare(x, x)
+                    ind_score = ver.score(xc)
+                else:
+                    ind_error = self._verifier_error
+        return EditResult(out_img, scores, before, after, ind_score, ind_error)
