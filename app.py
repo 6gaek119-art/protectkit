@@ -14,6 +14,7 @@ from PIL import Image
 
 from protectkit import __version__, proof
 from protectkit.pipeline import Options, has_edit, has_face, protect
+from protectkit.targets import build_targets
 
 PUBLIC = os.environ.get("PROTECTKIT_PUBLIC") == "1"
 KEY = None if PUBLIC else proof.load_or_create_key()
@@ -35,11 +36,11 @@ INTRO = f"""# 🛡️ ProtectKit {__version__}
 """
 
 
-def run_protect(path, level, use_face, use_edit, use_flux, use_verify, progress=gr.Progress()):
+def run_protect(path, level, use_face, use_edit, use_flux, use_large, use_verify, progress=gr.Progress()):
     if not path:
         raise gr.Error("사진을 먼저 올려 주세요.")
     src = Path(path)
-    targets = ("sd", "clip", "siglip") + (("flux",) if use_flux else ())
+    targets = build_targets(flux=use_flux, large=use_large and not PUBLIC)
     opts = Options(face=use_face, edit=use_edit, edit_targets=targets, strength=LEVELS[level],
                    sign=not PUBLIC, label=src.name, verify=use_verify)
     r = protect(Image.open(src), opts, KEY, progress=lambda f, m: progress(f, desc=m))
@@ -80,6 +81,9 @@ with gr.Blocks(title="ProtectKit - 딥페이크 방지") as demo:
                 edit = gr.Checkbox(label="AI 편집·딥페이크 요청 방해" + ("" if has_edit() else " (모듈 미설치)"),
                                    value=has_edit(), interactive=has_edit())
                 flux = gr.Checkbox(label="최신 FLUX 계열까지 대비 (느림)", value=False, interactive=has_edit())
+                large = gr.Checkbox(label="더 큰 이미지 이해 모델(CLIP ViT-L/14)까지 사용 (약 1.7GB, 2~3배 느림)"
+                                    + (" — 공용 서버에서는 꺼져 있어요" if PUBLIC else ""),
+                                    value=False, interactive=has_edit() and not PUBLIC)
                 verify = gr.Checkbox(label="독립 검증 점수 표시 (보호에 쓰지 않은 모델로 효과 재확인)",
                                      value=has_edit(), interactive=has_edit())
                 btn = gr.Button("보호하기", variant="primary")
@@ -90,7 +94,7 @@ with gr.Blocks(title="ProtectKit - 딥페이크 방지") as demo:
         with gr.Row():
             before = gr.Image(label="보호 전: AI가 읽은 모습")
             after = gr.Image(label="보호 후: AI가 읽은 모습")
-        btn.click(run_protect, [inp, level, face, edit, flux, verify], [out_img, out_proof, notes, before, after])
+        btn.click(run_protect, [inp, level, face, edit, flux, large, verify], [out_img, out_proof, notes, before, after])
     if not PUBLIC:
         with gr.Tab("확인하기"):
             with gr.Row():

@@ -36,3 +36,13 @@ def test_face_shield_no_face(photo):
     img = Image.fromarray(photo).resize((320, 416))
     out, sims = FaceShield().protect(img, "low", steps=2)
     assert sims == [] and out.size == img.size
+
+
+def test_edit_shield_large_clip(photo):
+    """선택 옵션: 대형 이미지 이해 인코더(CLIP ViT-L/14)도 불러와 교란도를 낼 수 있어야 함."""
+    pytest.importorskip("transformers")
+    pytest.importorskip("diffusers")
+    from protectkit.edit import EditShield
+    img = Image.fromarray(photo).resize((160, 208))
+    r = EditShield(("clip_l",)).protect(img, "low", work_side=128, steps=1, verify=False)
+    assert set(r.scores) == {"clip_l"} and 0.0 <= r.scores["clip_l"] <= 1.0

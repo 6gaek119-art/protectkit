@@ -3,7 +3,7 @@
 두 종류의 AI 부품을 동시에 교란한다.
 1) 이미지 생성·편집 모델의 VAE 인코더 (Stable Diffusion, FLUX 계열)
    → 사진을 '회색 빈 화면'처럼 읽게 만들어, 편집 결과가 원본 인물과 동떨어지게 한다. (PhotoGuard 방식)
-2) 이미지 이해 인코더 (CLIP, SigLIP 계열)
+2) 이미지 이해 인코더 (CLIP, SigLIP 계열, 선택 시 대형 CLIP ViT-L/14 추가)
    → ChatGPT 같은 멀티모달 AI가 사진 내용을 파악할 때 쓰는 것과 같은 종류의 부품.
      원본과 전혀 다른 내용으로 인식하게 만들어, 비공개 서비스로 효과가 전이될 가능성을 높인다.
 
@@ -24,14 +24,7 @@ from PIL import Image
 
 from .ai_common import PRESETS, pick_device, to_array, to_tensor
 from .scoring import VERIFIER_REPO, similarity_to_score
-
-TARGETS = {
-    "sd": "Stable Diffusion 인코더",
-    "flux": "FLUX 인코더",
-    "clip": "CLIP 이미지 이해 인코더",
-    "siglip": "SigLIP 이미지 이해 인코더",
-}
-DEFAULT_TARGETS = ("sd", "clip", "siglip")   # 'ChatGPT 등 대비' 기본 조합
+from .targets import DEFAULT_TARGETS, TARGETS, parse_targets  # noqa: F401  (TARGETS 는 다른 모듈에서 사용)
 
 
 class _VAETarget:
@@ -71,6 +64,7 @@ class _VisionTarget:
     MODELS = {
         "clip": ("openai/clip-vit-base-patch16", (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)),
         "siglip": ("google/siglip-base-patch16-224", (0.5, 0.5, 0.5), (0.5, 0.5, 0.5)),
+        "clip_l": ("openai/clip-vit-large-patch14", (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)),
         "verify": (VERIFIER_REPO, (0.4815, 0.4578, 0.4082), (0.2686, 0.2613, 0.2758)),   # 독립 검증 전용
     }
 
@@ -115,14 +109,14 @@ class EditResult:
 class EditShield:
     def __init__(self, targets: Sequence[str] = DEFAULT_TARGETS, device=None, seed: int = 0):
         self.device = device or pick_device()
-        self.names: List[str] = list(targets)
+        self.names: List[str] = list(parse_targets(targets))
         self.targets = []
         for t in self.names:
             if t == "sd":
                 self.targets.append(_VAETarget("stabilityai/sd-vae-ft-mse", None, self.device))
             elif t == "flux":
                 self.targets.append(_VAETarget("black-forest-labs/FLUX.1-schnell", "vae", self.device))
-            elif t in ("clip", "siglip"):
+            elif t in ("clip", "siglip", "clip_l"):
                 self.targets.append(_VisionTarget(t, self.device))
             else:
                 raise ValueError(f"알 수 없는 대상: {t}")
