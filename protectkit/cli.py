@@ -11,6 +11,7 @@ from PIL import Image
 
 from . import __version__, proof
 from .pipeline import Options, protect
+from .targets import DEFAULT_TARGETS, OPTIONAL_TARGETS, TARGETS, parse_targets
 
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 
@@ -38,7 +39,10 @@ def main(argv=None) -> int:
     p.add_argument("--face", action="store_true", help="얼굴 인식 방해 (protectkit[face] 필요)")
     p.add_argument("--edit", action="store_true", help="AI 편집·딥페이크 요청 방해 (protectkit[edit] 필요)")
     p.add_argument("--all", action="store_true", help="--face --edit 모두")
-    p.add_argument("--targets", default="sd,clip,siglip", help="편집 방지 대상 (sd,flux,clip,siglip)")
+    p.add_argument("--targets", default=",".join(DEFAULT_TARGETS),
+                   help=f"편집 방지 대상 ({','.join(TARGETS)}), 기본 {','.join(DEFAULT_TARGETS)}")
+    p.add_argument("--large", action="store_true",
+                   help="대상에 " + OPTIONAL_TARGETS["clip_l"])
     p.add_argument("-s", "--strength", choices=["low", "medium", "high"], default="medium")
     p.add_argument("--max-side", type=int, default=1280)
     p.add_argument("--png", action="store_true", help="PNG 로 저장 (AI 보호를 켰다면 권장)")
@@ -53,6 +57,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     if a.cmd == "protect":
+        try:
+            targets = parse_targets(a.targets + (",clip_l" if a.large else ""))
+        except ValueError as e:
+            ap.error(str(e))
         files = _collect(a.inputs, EXTS)
         if not files:
             ap.error("처리할 이미지가 없습니다.")
@@ -61,7 +69,7 @@ def main(argv=None) -> int:
         key = None if a.no_sign else proof.load_or_create_key()
         for f in files:
             opts = Options(face=a.face or a.all, edit=a.edit or a.all,
-                           edit_targets=tuple(t.strip() for t in a.targets.split(",") if t.strip()),
+                           edit_targets=targets,
                            strength=a.strength, max_side=a.max_side, sign=not a.no_sign, label=f.name,
                            verify=not a.no_verify)
             r = protect(Image.open(f), opts, key)

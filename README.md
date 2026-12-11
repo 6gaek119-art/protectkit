@@ -23,7 +23,7 @@ SNS에 올리기 전에 여러 겹의 보호를 걸어 두는 무료 오픈소�
 <table>
 <tr>
 <td width="25%" align="center"><b>🔍 안전 점검</b><br><sub>위치·기종 정보 제거<br>해상도 축소, 얼굴 노출 경고</sub></td>
-<td width="25%" align="center"><b>🧠 AI 방해</b><br><sub>CLIP·SigLIP·SD·FLUX<br>인코더 동시 교란</sub></td>
+<td width="25%" align="center"><b>🧠 AI 방해</b><br><sub>CLIP·SigLIP·SD·FLUX<br>(+선택: 대형 CLIP ViT-L/14)<br>인코더 동시 교란</sub></td>
 <td width="25%" align="center"><b>🙂 얼굴 보호</b><br><sub>얼굴 인식 모델이<br>다른 사람으로 인식</sub></td>
 <td width="25%" align="center"><b>🔏 원본 증명</b><br><sub>크롭에도 버티는 워터마크<br>+ 전자서명 증명서</sub></td>
 </tr>
@@ -51,7 +51,7 @@ ChatGPT, Gemini 같은 AI에 사진을 올리고 "이 사람을 ○○하게 바
 
 | 보호 | 겨냥하는 부품 | 기대 효과 |
 |---|---|---|
-| AI 편집·딥페이크 방해 | CLIP·SigLIP 이미지 이해 인코더 | AI가 사진 속 인물·내용을 다른 것으로 인식 |
+| AI 편집·딥페이크 방해 | CLIP·SigLIP 이미지 이해 인코더 (선택: 대형 CLIP ViT-L/14) | AI가 사진 속 인물·내용을 다른 것으로 인식 |
 | 〃 | Stable Diffusion·FLUX 인코더 | 편집 결과가 원본 인물과 동떨어진 뭉개진 이미지가 됨 |
 | 얼굴 인식 방해 | 얼굴 인식 모델 2종 | 얼굴을 "다른 사람"으로 인식 → 얼굴 바꾸기·학습 방해 |
 
@@ -113,7 +113,7 @@ pip install --no-deps facenet-pytorch==2.6.0   # 얼굴 보호용 (버전 충돌
 # pip install ".[app]"        # 안전 점검 + 원본 증명만 (가벼움)
 ```
 
-AI 보호를 처음 실행할 때 모델 가중치를 자동으로 내려받습니다 (약 2GB, 독립 검증용 모델 포함 시 약 2.6GB).
+AI 보호를 처음 실행할 때 모델 가중치를 자동으로 내려받습니다 (약 2GB, 독립 검증용 모델 포함 시 약 2.6GB, `--large` 사용 시 약 1.7GB 추가).
 GPU(NVIDIA, Apple M 시리즈)가 있으면 자동으로 사용하며, CPU만 있으면 사진 한 장에 수 분 걸릴 수 있습니다.
 
 ## 사용법
@@ -137,7 +137,8 @@ protectkit verify 의심사진.jpg -p protected/         # 확인
 | `--face` | 얼굴 인식 방해 |
 | `--edit` | AI 편집·딥페이크 방해 |
 | `--all` | 둘 다 |
-| `--targets sd,clip,siglip,flux` | 편집 방해 대상 선택 (기본 sd,clip,siglip) |
+| `--targets sd,clip,siglip,flux,clip_l` | 편집 방해 대상 선택 (기본 sd,clip,siglip) |
+| `--large` | 대형 이미지 이해 모델 CLIP ViT-L/14 추가 (약 1.7GB, 2~3배 느림, 전이 가능성 향상 목적·보장 아님) |
 | `-s low/medium/high` | 보호 강도 |
 | `--no-sign` | 워터마크·증명서 생략 |
 | `--no-verify` | 독립 검증 점수 생략 (검증용 모델 약 600MB 다운로드 절약) |
@@ -167,7 +168,8 @@ protectkit verify 의심사진.jpg -p protected/         # 확인
 - ProtectKit 코드: MIT
 - 사용하는 공개 모델: facenet-pytorch(MIT, 가중치는 VGGFace2·CASIA-WebFace 학습 → 비상업적 연구 조건),
   stabilityai/sd-vae-ft-mse(MIT), FLUX.1-schnell VAE(Apache-2.0), openai/clip-vit-base-patch16(MIT),
-  google/siglip-base-patch16-224(Apache-2.0), openai/clip-vit-base-patch32(MIT, 독립 검증용)
+  google/siglip-base-patch16-224(Apache-2.0), openai/clip-vit-large-patch14(MIT, 선택 옵션),
+  openai/clip-vit-base-patch32(MIT, 독립 검증용)
 - 얼굴 인식 가중치의 데이터셋 조건 때문에 **유료 판매에는 사용할 수 없습니다.** 무료 배포는 가능합니다.
 
 ## 기여하기

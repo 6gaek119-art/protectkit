@@ -89,7 +89,7 @@ ProtectKit은 이러한 범죄의 **피해를 예방·입증하는 데 도움을
 - 사용하는 공개 모델과 그 라이선스: facenet-pytorch(MIT, 가중치는 VGGFace2·CASIA-WebFace로 학습되어
   해당 데이터셋의 비상업적 연구 이용 조건이 따를 수 있음), stabilityai/sd-vae-ft-mse(MIT),
   FLUX.1-schnell VAE(Apache-2.0), openai/clip-vit-base-patch16(MIT), google/siglip-base-patch16-224(Apache-2.0),
-  openai/clip-vit-base-patch32(MIT, 독립 검증 점수 측정용)
+  openai/clip-vit-large-patch14(MIT, 선택 옵션), openai/clip-vit-base-patch32(MIT, 독립 검증 점수 측정용)
 - 위 얼굴 인식 가중치의 이용 조건 때문에, **얼굴 보호 기능을 포함한 형태로 유료 판매하는 것은 권장하지 않습니다.**
   상업적으로 이용하려면 각 구성요소의 라이선스를 직접 확인하세요.
 - "ChatGPT", "Gemini" 등은 각 소유자의 상표이며, ProtectKit은 해당 회사와 제휴·보증 관계가 없습니다.

@@ -24,7 +24,7 @@ def has_edit() -> bool:
 class Options:
     face: bool = False
     edit: bool = False
-    edit_targets: Sequence[str] = ("sd", "clip", "siglip")
+    edit_targets: Sequence[str] = ("sd", "clip", "siglip")   # 선택: flux, clip_l (protectkit.targets)
     strength: str = "medium"
     verify: bool = True        # 보호에 쓰지 않은 별도 모델로 '독립 검증 점수' 측정
     max_side: int = 1280
@@ -95,7 +95,7 @@ def protect(img: Image.Image, opts: Options, key=None,
                 verify=opts.verify)
             clean = r.image
             done.append("edit")
-            from .edit import TARGETS
+            from .targets import TARGETS
             for name, s in r.scores.items():
                 notes.append(f"🛡️ {TARGETS.get(name, name)} 교란도 {s:.0%} ({_verdict(s)})")
             if opts.verify:
