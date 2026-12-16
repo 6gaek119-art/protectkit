@@ -47,7 +47,7 @@ class _FakeShield:
     def __init__(self, score=0.22, error=None):
         self.score, self.error, self.calls = score, error, []
 
-    def protect(self, img, strength, progress=None, verify=True):
+    def protect(self, img, strength, progress=None, verify=True, mask_from=None):
         self.calls.append(verify)
         return SimpleNamespace(image=img, scores={"clip": 0.6}, ai_view_before=None, ai_view_after=None,
                                independent_score=self.score if verify else None,

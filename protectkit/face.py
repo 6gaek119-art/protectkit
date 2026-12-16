@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from facenet_pytorch import MTCNN, InceptionResnetV1
 from PIL import Image
 
-from .ai_common import PRESETS, pick_device, to_array, to_tensor
+from .ai_common import PRESETS, clamp_to, eps_map, pick_device, to_array, to_tensor
 
 FACE = 160
 
@@ -68,8 +68,12 @@ class FaceShield:
         return F.normalize(enc((c * 255 - 127.5) / 128.0), dim=1)
 
     def protect(self, img: Image.Image, strength: str = "medium",
-                progress: Optional[Callable[[int, int], None]] = None, steps: Optional[int] = None):
-        """(보호된 이미지, 얼굴별 유사도 리스트). 얼굴이 없으면 (원본, [])."""
+                progress: Optional[Callable[[int, int], None]] = None, steps: Optional[int] = None,
+                mask_from: Optional[Image.Image] = None):
+        """(보호된 이미지, 얼굴별 유사도 리스트). 얼굴이 없으면 (원본, []).
+
+        mask_from(노이즈를 넣기 전의 같은 크기 사진)을 주면 밝고 평평한 영역의 노이즈를 줄인다.
+        """
         cfg = PRESETS[strength]
         steps = steps or cfg["steps"]
         boxes = self.detect(img)
@@ -84,6 +88,7 @@ class FaceShield:
         with torch.no_grad():
             targets = [[self._embed(e, self._crop(x, b)) for b in boxes] for e in self.encoders]
         eps = cfg["eps"]
+        limit = eps_map(eps, x, mask_from)
         alpha = max(eps / 10, 2.5 * eps / steps)
         delta = torch.zeros_like(x, requires_grad=True)
         for i in range(steps):
@@ -95,7 +100,7 @@ class FaceShield:
             loss.backward()
             with torch.no_grad():
                 delta -= alpha * delta.grad.sign()
-                delta.clamp_(-eps, eps)
+                delta.copy_(clamp_to(delta, limit))
             delta.grad.zero_()
             if progress:
                 progress(i + 1, steps)
