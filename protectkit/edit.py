@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from .ai_common import PRESETS, pick_device, to_array, to_tensor
+from .ai_common import PRESETS, clamp_to, eps_map, pick_device, to_array, to_tensor
 from .scoring import VERIFIER_REPO, similarity_to_score
 from .targets import DEFAULT_TARGETS, TARGETS, parse_targets  # noqa: F401  (TARGETS 는 다른 모듈에서 사용)
 
@@ -147,19 +147,26 @@ class EditShield:
 
     def protect(self, img: Image.Image, strength: str = "medium", work_side: Optional[int] = None,
                 progress: Optional[Callable[[int, int], None]] = None, steps: Optional[int] = None,
-                verify: bool = True) -> EditResult:
+                verify: bool = True, mask_from: Optional[Image.Image] = None) -> EditResult:
         """작업 해상도에서 노이즈를 계산한 뒤 원본 해상도로 키워서 적용한다.
 
         verify=True 이면 보호에 쓰지 않은 별도 모델로 교란도를 다시 재서 independent_score 에 담는다.
+        mask_from(노이즈를 넣기 전의 같은 크기 사진)을 주면 밝고 평평한 영역의 노이즈를 줄인다.
         """
         cfg = PRESETS[strength]
         steps = steps or cfg["steps"]
         work_side = work_side or (512 if self.device.type == "cpu" else 768)
         full = img.convert("RGB")
-        work = full.copy()
-        work.thumbnail((work_side, work_side), Image.LANCZOS)
-        w, h = work.size
-        work = work.crop((0, 0, max(64, w // 8 * 8), max(64, h // 8 * 8)))
+        if mask_from is not None and mask_from.size != full.size:
+            raise ValueError(f"마스크용 사진 크기가 달라요: {mask_from.size} != {full.size}")
+
+        def to_work(im):
+            im = im.convert("RGB")
+            im.thumbnail((work_side, work_side), Image.LANCZOS)
+            w, h = im.size
+            return im.crop((0, 0, max(64, w // 8 * 8), max(64, h // 8 * 8))), w, h
+
+        work, w, h = to_work(full.copy())
         x = to_tensor(work, self.device)
 
         with torch.no_grad():
@@ -167,6 +174,7 @@ class EditShield:
                 t.prepare(x, x)
 
         eps = cfg["eps"]
+        limit = eps_map(eps, x, None if mask_from is None else to_work(mask_from.copy())[0])
         alpha = max(eps / 10, 2.5 * eps / steps)
         delta = torch.zeros_like(x, requires_grad=True)
         for i in range(steps):
@@ -175,7 +183,7 @@ class EditShield:
             loss.backward()
             with torch.no_grad():
                 delta -= alpha * delta.grad.sign()
-                delta.clamp_(-eps, eps)
+                delta.copy_(clamp_to(delta, limit))
             delta.grad.zero_()
             if progress:
                 progress(i + 1, steps)
@@ -185,10 +193,11 @@ class EditShield:
             xf = to_tensor(full, self.device)
             W, H = full.size
             # 작업 이미지(w x h, 8의 배수로 잘림)를 원본 비율로 확대하면 원본의 왼쪽 위 영역에 대응
-            d_full = F.interpolate(delta, size=(round(x.shape[2] * H / h), round(x.shape[3] * W / w)),
-                                   mode="bicubic", align_corners=False)
+            size = (round(x.shape[2] * H / h), round(x.shape[3] * W / w))
+            d_full = clamp_to(F.interpolate(delta, size=size, mode="bicubic", align_corners=False),
+                              F.interpolate(limit, size=size, mode="bilinear", align_corners=False))
             d_full = F.pad(d_full, (0, max(0, W - d_full.shape[3]), 0, max(0, H - d_full.shape[2])))[:, :, :H, :W]
-            out = torch.round((xf + d_full.clamp(-eps, eps)).clamp(0, 1) * 255) / 255
+            out = torch.round((xf + d_full).clamp(0, 1) * 255) / 255
             out_img = Image.fromarray(to_array(out))
 
             # 실제 결과물을 다시 작업 해상도로 줄여 평가

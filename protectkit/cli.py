@@ -49,6 +49,8 @@ def main(argv=None) -> int:
     p.add_argument("--no-sign", action="store_true", help="워터마크·증명서 생략")
     p.add_argument("--no-verify", action="store_true",
                    help="독립 검증 점수 생략 (검증용 모델 약 600MB 다운로드·계산 시간 절약)")
+    p.add_argument("--uniform-noise", action="store_true",
+                   help="밝고 평평한 영역의 노이즈 줄이기를 끔 (노이즈가 더 보이지만 보호 효과 우선)")
 
     v = sub.add_parser("verify", help="의심 이미지 확인")
     v.add_argument("image")
@@ -71,7 +73,7 @@ def main(argv=None) -> int:
             opts = Options(face=a.face or a.all, edit=a.edit or a.all,
                            edit_targets=targets,
                            strength=a.strength, max_side=a.max_side, sign=not a.no_sign, label=f.name,
-                           verify=not a.no_verify)
+                           verify=not a.no_verify, perceptual=not a.uniform_noise)
             r = protect(Image.open(f), opts, key)
             png = a.png or opts.face or opts.edit
             dst = out / (f"{f.stem}_protected" + (".png" if png else ".jpg"))

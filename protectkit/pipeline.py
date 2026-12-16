@@ -8,7 +8,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 import numpy as np
 from PIL import Image
 
-from . import mark, proof, safety
+from . import mark, perceptual, proof, safety
 from .scoring import independent_notes, verdict as _verdict
 
 
@@ -27,6 +27,7 @@ class Options:
     edit_targets: Sequence[str] = ("sd", "clip", "siglip")   # 선택: flux, clip_l (protectkit.targets)
     strength: str = "medium"
     verify: bool = True        # 보호에 쓰지 않은 별도 모델로 '독립 검증 점수' 측정
+    perceptual: bool = True    # 밝고 평평한 영역의 노이즈 줄이기 (low 강도에는 적용 안 함)
     max_side: int = 1280
     sign: bool = True          # 워터마크 + 증명서 (공용 서버 모드에서는 끔)
     label: str = ""
@@ -69,6 +70,8 @@ def protect(img: Image.Image, opts: Options, key=None,
     clean, notes = safety.sanitize(img, opts.max_side)
     done = []
     res = Result(clean, None, notes)
+    # 노이즈를 넣기 전 사진으로 '눈에 잘 띄는 영역'을 판단한다
+    mask_from = clean if opts.perceptual and opts.strength in perceptual.STRENGTHS else None
 
     if opts.face:
         if not has_face():
@@ -76,7 +79,8 @@ def protect(img: Image.Image, opts: Options, key=None,
         else:
             step(0.05, "얼굴 보호 모델 불러오는 중")
             out, sims = _face_shield().protect(clean, opts.strength,
-                                               progress=lambda i, n: step(0.05 + 0.4 * i / n, "얼굴 보호 중"))
+                                               progress=lambda i, n: step(0.05 + 0.4 * i / n, "얼굴 보호 중"),
+                                               mask_from=mask_from)
             if sims:
                 clean = out
                 done.append("face")
@@ -92,7 +96,7 @@ def protect(img: Image.Image, opts: Options, key=None,
             step(0.45, "편집 방지 모델 불러오는 중")
             r = _edit_shield(tuple(opts.edit_targets)).protect(
                 clean, opts.strength, progress=lambda i, n: step(0.45 + 0.45 * i / n, "AI 편집·딥페이크 방해 중"),
-                verify=opts.verify)
+                verify=opts.verify, mask_from=mask_from)
             clean = r.image
             done.append("edit")
             from .targets import TARGETS
@@ -102,6 +106,9 @@ def protect(img: Image.Image, opts: Options, key=None,
                 notes += independent_notes(getattr(r, "independent_score", None),
                                            getattr(r, "independent_error", None))
             res.ai_view_before, res.ai_view_after = r.ai_view_before, r.ai_view_after
+
+    if done and mask_from is not None:
+        notes += perceptual.scale_notes(perceptual.noise_scale(np.asarray(mask_from)))
 
     arr = np.asarray(clean)
     if opts.sign:
