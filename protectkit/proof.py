@@ -85,8 +85,12 @@ def verify(img: Image.Image, proofs: List[dict], my_owner_id: Optional[str] = No
     det = mark.extract(arr)
     if det.found:
         who = " (내 키로 넣은 워터마크예요)" if my_owner_id and det.owner_id == my_owner_id else ""
-        how = "잘린 사진에서 찾음" if det.layer == "tile" else "크기 변경 내성 레이어에서 찾음"
+        how = "자르기 내성 레이어에서 찾음" if det.layer == "tile" else "크기 변경 내성 레이어에서 찾음"
         lines.append(f"🔎 워터마크 발견 - 소유자 ID {det.owner_id}{who}, 신호 세기 {det.confidence:.0%} ({how})")
+        moved = (["좌우 반전"] if det.flipped else []) + ([f"약 {abs(det.angle):.1f}° 회전"] if abs(det.angle) >= 0.1 else [])
+        if moved:
+            lines.append(f"↔️ {', '.join(moved)}된 사본이에요. 되돌린 모습으로 증명서와 비교했어요")
+            arr = det.restore(arr)   # 증명서의 지문(phash)은 바로 선 원본 기준
     else:
         lines.append("워터마크를 찾지 못했어요 (보호하지 않은 사진이거나, 심하게 변형됐을 수 있어요)")
 

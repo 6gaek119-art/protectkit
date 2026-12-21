@@ -52,3 +52,15 @@ def test_cli_roundtrip(tmp_path, photo, monkeypatch, capsys):
     assert cli.main(["verify", str(tmp_path / "crop.jpg"), "-p", str(out)]) == 0
     text = capsys.readouterr().out
     assert "워터마크 발견" in text and "내 키" in text
+
+
+def test_verify_flipped_rotated_copy_matches_cert(tmp_path, photo):
+    """좌우 반전·회전된 사본도 되돌려서 올바른 증명서와 비교해야 한다."""
+    key = proof.load_or_create_key(tmp_path)
+    r = protect(Image.fromarray(photo), Options(label="mine.jpg"), key)
+    other = proof.make_cert(np.asarray(r.image)[:, ::-1], key, "other.jpg")  # 뒤집힌 그대로 비교하면 고르게 될 증명서
+    me = proof.owner_id_of(proof.pub_bytes(key)).hex()
+    copy = Image.fromarray(np.asarray(r.image)[:, ::-1].copy()).rotate(3, Image.BICUBIC)
+    text = "\n".join(proof.verify(copy, [other, r.proof], me))
+    assert "좌우 반전" in text and "3.0° 회전" in text
+    assert "'mine.jpg'" in text and "결론" in text
