@@ -5,6 +5,9 @@
 레이어 B (타일형): 원본 픽셀 크기 그대로, 64x64px 주기로 같은 64비트를 반복 삽입.
     추출할 때 픽셀 오프셋 64가지 x 타일 위상 64가지를 모두 탐색하므로 자르기(크롭)에 강하다.
 
+두 레이어 모두 그대로 찾지 못하면 좌우 반전과 약한 회전(±5°)을 되돌려 가며 다시 찾는다.
+삽입 방식은 바뀌지 않았으므로 이전 버전으로 보호한 사진에도 적용된다.
+
 64비트 = 소유자 ID 48비트 + CRC16.
 """
 from __future__ import annotations
@@ -166,6 +169,132 @@ def _tile_extract(y: np.ndarray):
     return _decode(best[1]), best[0] / ALPHA_TILE
 
 
+# ------------------------------------------------------------------ 좌우 반전·약한 회전 탐색
+# 우연한 오검출을 막기 위해, 각도마다 해독하지 않고 레이어별로 신호가 가장 강한 위치 하나만 해독하며
+# 그 신호가 다른 후보(표식이 없을 때의 잡음 수준)보다 뚜렷하게 강할 때만 인정한다.
+MAX_ANGLE = 5.0
+SEARCH_WIN = 1024      # 타일형 탐색에 쓰는 가운데 영역 (px)
+MIN_PEAK = 1.6         # 최고 신호 / 후보 중앙값 (표식 없는 시험 사진에서는 최대 1.53)
+MIN_STRENGTH = 0.2     # 삽입 세기 대비 최소 신호
+_REFINE = np.arange(-0.15, 0.151, 0.05)
+
+
+def _angles(step: float) -> np.ndarray:
+    n = int(round(MAX_ANGLE / step))
+    return np.arange(-n, n + 1) * step
+
+
+def _rotate(y: np.ndarray, angle: float, border: int = cv2.BORDER_REFLECT) -> np.ndarray:
+    """가운데를 중심으로 반시계 방향 angle 도 회전 (크기 유지)."""
+    if angle == 0:
+        return y
+    h, w = y.shape[:2]
+    m = cv2.getRotationMatrix2D(((w - 1) / 2, (h - 1) / 2), angle, 1.0)
+    return cv2.warpAffine(y, m, (w, h), flags=cv2.INTER_CUBIC, borderMode=border)
+
+
+def _tile_templates() -> np.ndarray:
+    """비트별 64x64px 타일 무늬의 푸리에 변환 (64, 64, 33)."""
+    d = np.zeros((NBITS, T, T, _NC))
+    d.reshape(NBITS, -1)[_T_BIT, np.arange(_NSLOT)] = _T_CHIP / _T_PER_BIT
+    full = np.zeros((NBITS, T, T, BLK, BLK))
+    full[..., _ROWS, _COLS] = d
+    return np.conj(np.fft.rfft2(np.stack([_block_idct(f) for f in full])))
+
+
+_T_FFT = _tile_templates()
+
+
+def _fold(y: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """64px 주기로 겹쳐 평균낸 타일. 워터마크만 남고 사진 내용은 상쇄된다."""
+    P = T * BLK
+
+    def add(a):
+        a = np.pad(a, ((0, -a.shape[0] % P), (0, -a.shape[1] % P)))
+        return a.reshape(-1, P, a.shape[1] // P, P).sum(axis=(0, 2), dtype=np.float64)
+    return add(y * weight) / np.maximum(add(weight), 1e-6)
+
+
+def _tile_corr(tile: np.ndarray) -> np.ndarray:
+    """모든 픽셀 이동(64x64)에 대한 비트별 상관 (64비트, 64, 64)."""
+    return np.fft.irfft2(np.fft.rfft2(tile)[None] * _T_FFT, s=tile.shape)
+
+
+def _tile_peak(tile: np.ndarray):
+    """신호가 가장 강한 픽셀 이동의 (점수, 비트별 상관, 이동)."""
+    corr = _tile_corr(tile)
+    score = np.abs(corr).mean(axis=0)
+    r, c = np.unravel_index(int(score.argmax()), score.shape)
+    return float(score[r, c]), corr[:, r, c], (r, c)
+
+
+@dataclass
+class _Peak:
+    score: float
+    corr: np.ndarray
+    shift: tuple
+    flipped: bool
+    angle: float
+
+
+def _search(measure, step: float, alpha: float) -> Optional[_Peak]:
+    """measure(각도) → [원래 방향, 좌우 반전] 각각의 (점수, 상관, 이동).
+
+    거칠게 훑은 뒤 최고점 주변만 촘촘히 다시 재고, 잡음보다 뚜렷하지 않으면 None.
+    """
+    def scan(angles):
+        return [_Peak(*m, flipped=bool(f), angle=float(a)) for a in angles for f, m in enumerate(measure(float(a)))]
+
+    coarse = scan(_angles(step))
+    best = max(coarse, key=lambda p: p.score)
+    floor = float(np.median([p.score for p in coarse]))
+    best = max([best] + scan(best.angle + _REFINE), key=lambda p: p.score)
+    return best if best.score >= max(MIN_PEAK * floor, MIN_STRENGTH * alpha) else None
+
+
+def _tile_search(y: np.ndarray):
+    H, W = y.shape
+    h, w = min(H, SEARCH_WIN), min(W, SEARCH_WIN)
+    if min(h, w) < T * BLK:
+        return None, None
+    y = y[(H - h) // 2:, (W - w) // 2:][:h, :w].astype(np.float32)
+    # 사진 내용(저주파·강한 윤곽선)을 눌러 두면 약한 워터마크의 위치가 더 잘 드러난다
+    raw = y - cv2.GaussianBlur(y, (0, 0), 4)
+    clipped = np.clip(raw, -12, 12)
+    ones = np.ones_like(y)
+
+    def fold(img, a):
+        return _fold(_rotate(img, a, cv2.BORDER_CONSTANT), _rotate(ones, a, cv2.BORDER_CONSTANT))
+
+    def measure(a):
+        tile = fold(clipped, a)
+        return _tile_peak(tile), _tile_peak(tile[:, ::-1])
+
+    peak = _search(measure, 0.2, ALPHA_TILE)
+    if peak is None:
+        return None, None
+    owner = _decode(peak.corr)
+    if owner is None:   # 눌러 둔 내용 때문에 비트가 틀릴 수 있으니, 같은 위치를 원 신호로 한 번 더
+        tile = fold(raw, peak.angle)
+        r, c = peak.shift
+        owner = _decode(_tile_corr(tile[:, ::-1] if peak.flipped else tile)[:, r, c])
+    return owner, peak
+
+
+def _grid_search(y: np.ndarray):
+    k = 2 * GRID / max(y.shape)
+    if k < 1:
+        y = cv2.resize(y, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+
+    def measure(a):
+        y512 = cv2.resize(_rotate(y, a), (GRID, GRID), interpolation=cv2.INTER_AREA)
+        corrs = [_grid_corr(_block_dct(v)[:, :, _ROWS, _COLS].reshape(-1)) for v in (y512, y512[:, ::-1])]
+        return [(float(np.mean(np.abs(c))), c, (0, 0)) for c in corrs]
+
+    peak = _search(measure, 0.25, ALPHA_GRID)
+    return (_decode(peak.corr) if peak else None), peak
+
+
 # ------------------------------------------------------------------ 공개 API
 def _luma_split(img_rgb: np.ndarray):
     ycc = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2YCrCb).astype(np.float64)
@@ -187,6 +316,13 @@ class Detection:
     owner_id: Optional[str]
     confidence: float
     layer: str = ""   # "grid"(크기변경 내성) / "tile"(자르기 내성)
+    flipped: bool = False   # 좌우 반전된 사본인지
+    angle: float = 0.0      # 바로 세우려면 반시계 방향으로 돌려야 하는 각도 (도)
+
+    def restore(self, img_rgb: np.ndarray) -> np.ndarray:
+        """찾아낸 회전과 좌우 반전을 되돌린 이미지 (증명서의 원본과 비교하는 용도)."""
+        img = _rotate(img_rgb, self.angle, cv2.BORDER_REPLICATE)
+        return img[:, ::-1].copy() if self.flipped else img
 
 
 def extract(img_rgb: np.ndarray) -> Detection:
@@ -197,6 +333,11 @@ def extract(img_rgb: np.ndarray) -> Detection:
     owner2, conf2 = _tile_extract(y)
     if owner2:
         return Detection(True, owner2, min(conf2, 1.0), "tile")
+    # 여기부터는 반전·회전된 사본 탐색 (표식이 없는 사진은 이 때문에 확인이 몇 초 더 걸린다)
+    for layer, search, alpha in (("tile", _tile_search, ALPHA_TILE), ("grid", _grid_search, ALPHA_GRID)):
+        owner, peak = search(y)
+        if owner:
+            return Detection(True, owner, min(peak.score / alpha, 1.0), layer, peak.flipped, peak.angle)
     return Detection(False, None, max(conf, conf2), "")
 
 
