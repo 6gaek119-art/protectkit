@@ -13,6 +13,7 @@ from facenet_pytorch import MTCNN, InceptionResnetV1
 from PIL import Image
 
 from .ai_common import PRESETS, clamp_to, eps_map, pick_device, to_array, to_tensor
+from .safe_load import facenet_weights_compat
 
 FACE = 160
 
@@ -20,12 +21,14 @@ FACE = 160
 class FaceShield:
     def __init__(self, device=None, seed: int = 0):
         self.device = device or pick_device()
-        self.detector = MTCNN(keep_all=True, device="cpu")
         self.encoders = []
-        for w in ("vggface2", "casia-webface"):
-            m = InceptionResnetV1(pretrained=w).eval().to(self.device)
-            m.requires_grad_(False)
-            self.encoders.append(m)
+        # 최신 PyTorch 에서 facenet-pytorch 의 옛 형식 가중치를 읽기 위한 호환 처리 (safe_load.py 참고)
+        with facenet_weights_compat():
+            self.detector = MTCNN(keep_all=True, device="cpu")
+            for w in ("vggface2", "casia-webface"):
+                m = InceptionResnetV1(pretrained=w).eval().to(self.device)
+                m.requires_grad_(False)
+                self.encoders.append(m)
         self.rng = random.Random(seed)
 
     def detect(self, img: Image.Image) -> List[Tuple[int, int, int, int]]:
