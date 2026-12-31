@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 
 from . import __version__
 from . import mark
+from . import timestamp as tsa
 
 KEY_DIR = Path.home() / ".protectkit"
 LEGACY_KEY = Path.home() / ".protectmark" / "private_key.pem"  # ProtectMark v0.1 키 이어 쓰기
@@ -47,9 +48,57 @@ def owner_id_of(pub: bytes) -> bytes:
     return hashlib.sha256(pub).digest()[:6]
 
 
-def _canonical(cert: dict) -> bytes:
-    body = {k: v for k, v in cert.items() if k != "signature"}
+UNSIGNED = ("signature", "timestamp")   # 서명 대상에서 빠지는 칸 (타임스탬프는 서명 뒤에 붙임)
+
+
+def _canonical(cert: dict, keep=()) -> bytes:
+    body = {k: v for k, v in cert.items() if k not in UNSIGNED or k in keep}
     return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def stamp_digest(cert: dict) -> bytes:
+    """타임스탬프를 받는 대상: 서명까지 포함한 증명서 전체의 SHA-256."""
+    return tsa.sha256(_canonical(cert, keep=("signature",)))
+
+
+def add_timestamp(cert: dict, url: str = tsa.DEFAULT_TSA, post=None) -> dict:
+    """서명된 증명서에 RFC 3161 공개 타임스탬프를 붙인다 (TSA 에는 해시만 전송). 실패하면 TimestampError."""
+    if "signature" not in cert:
+        raise tsa.TimestampError("서명되지 않은 증명서에는 타임스탬프를 붙일 수 없어요")
+    digest = stamp_digest(cert)
+    token, info = tsa.request_token(digest, url, post=post)
+    cert["timestamp"] = {
+        "standard": "RFC 3161",
+        "tsa": url,
+        "hash": "sha256",
+        "digest": digest.hex(),
+        "time": info.time.isoformat(),
+        "token": base64.b64encode(token).decode(),
+    }
+    return cert
+
+
+def check_timestamp(cert: dict) -> Optional[tsa.TokenCheck]:
+    """증명서에 붙은 타임스탬프를 확인한다. 타임스탬프가 없으면 None."""
+    ts = cert.get("timestamp")
+    if not ts:
+        return None
+    try:
+        token = base64.b64decode(ts["token"], validate=True)
+    except (KeyError, TypeError, ValueError):
+        return tsa.TokenCheck(False, "타임스탬프 토큰을 읽을 수 없어요")
+    return tsa.check_token(token, stamp_digest(cert))
+
+
+def timestamp_lines(cert: dict) -> List[str]:
+    chk = check_timestamp(cert)
+    if chk is None:
+        return []
+    if not chk.ok:
+        return [f"⚠️ 공개 타임스탬프 확인 실패: {chk.reason}"]
+    t = chk.info.time.strftime("%Y-%m-%d %H:%M:%S UTC")
+    return [f"🕒 공개 타임스탬프 유효 ✅ - {t} 에 이 증명서가 이미 있었다는 제3자(TSA) 증거예요 "
+            f"(발급: {chk.info.tsa_subject}. TSA 인증서의 신뢰 체인은 openssl 로 따로 확인할 수 있어요)"]
 
 
 def make_cert(arr: np.ndarray, key: Ed25519PrivateKey, label: str = "", protections: Optional[list] = None) -> dict:
@@ -114,6 +163,8 @@ def verify(img: Image.Image, proofs: List[dict], my_owner_id: Optional[str] = No
             lines.append(f"📄 증명서 '{name}'의 사진을 변형한 것일 수 있어요 (차이 {dist}/63) - {sig}")
         else:
             lines.append(f"가장 가까운 증명서와도 많이 달라요 (차이 {dist}/63) - 잘렸거나 크게 바뀐 사진일 수 있어요")
+        if dist <= 22:
+            lines += timestamp_lines(cert)
         if det.found and ok and det.owner_id == cert.get("owner_id"):
             lines.append(f"✅ 결론: 증명서 발급자(생성 {cert.get('created')})의 사진에서 나온 이미지라는 강한 근거가 있어요. "
                          "신고·삭제 요청 때 이 결과와 증명서를 함께 제출하세요")

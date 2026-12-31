@@ -10,7 +10,8 @@ from typing import List
 from PIL import Image
 
 from . import __version__, proof
-from .pipeline import Options, protect
+from . import timestamp as tsa
+from .pipeline import Options, protect, stamp_note
 from .targets import DEFAULT_TARGETS, OPTIONAL_TARGETS, TARGETS, parse_targets
 
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
@@ -49,6 +50,9 @@ def main(argv=None) -> int:
     p.add_argument("--no-sign", action="store_true", help="워터마크·증명서 생략")
     p.add_argument("--no-verify", action="store_true",
                    help="독립 검증 점수 생략 (검증용 모델 약 600MB 다운로드·계산 시간 절약)")
+    p.add_argument("--timestamp", action="store_true",
+                   help="증명서에 RFC 3161 공개 타임스탬프 첨부 (TSA 서버에 증명서 해시만 전송, 인터넷 필요)")
+    p.add_argument("--tsa", default=tsa.DEFAULT_TSA, help=f"타임스탬프 서버 주소 (기본 {tsa.DEFAULT_TSA})")
     p.add_argument("--uniform-noise", action="store_true",
                    help="밝고 평평한 영역의 노이즈 줄이기를 끔 (노이즈가 더 보이지만 보호 효과 우선)")
 
@@ -56,7 +60,40 @@ def main(argv=None) -> int:
     v.add_argument("image")
     v.add_argument("-p", "--proofs", nargs="*", default=[], help="증명서 파일 또는 폴더")
 
+    st = sub.add_parser("stamp", help="이미 만든 증명서에 공개 타임스탬프 붙이기")
+    st.add_argument("proofs", nargs="+", help="증명서 파일 또는 폴더")
+    st.add_argument("--tsa", default=tsa.DEFAULT_TSA, help=f"타임스탬프 서버 주소 (기본 {tsa.DEFAULT_TSA})")
+    st.add_argument("--force", action="store_true", help="이미 붙은 타임스탬프도 새로 받기")
+
     a = ap.parse_args(argv)
+
+    if a.cmd == "stamp":
+        files = _collect(a.proofs, {".json"})
+        if not files:
+            ap.error("증명서(.json)가 없습니다.")
+        failed = 0
+        for pf in files:
+            try:
+                cert = json.loads(pf.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                print(f"[{pf.name}] 증명서를 읽을 수 없음", file=sys.stderr)
+                failed += 1
+                continue
+            if not proof.check_signature(cert):
+                print(f"[{pf.name}] 서명이 유효하지 않아 건너뜀", file=sys.stderr)
+                failed += 1
+                continue
+            if cert.get("timestamp") and not a.force:
+                print(f"[{pf.name}] 이미 타임스탬프가 있어요 (--force 로 새로 받기)")
+                continue
+            cert.pop("timestamp", None)
+            note = stamp_note(cert, a.tsa)
+            if "timestamp" in cert:
+                pf.write_text(json.dumps(cert, ensure_ascii=False, indent=2), "utf-8")
+            else:
+                failed += 1
+            print(f"[{pf.name}] {note}")
+        return 1 if failed else 0
 
     if a.cmd == "protect":
         try:
@@ -73,7 +110,8 @@ def main(argv=None) -> int:
             opts = Options(face=a.face or a.all, edit=a.edit or a.all,
                            edit_targets=targets,
                            strength=a.strength, max_side=a.max_side, sign=not a.no_sign, label=f.name,
-                           verify=not a.no_verify, perceptual=not a.uniform_noise)
+                           verify=not a.no_verify, perceptual=not a.uniform_noise,
+                           timestamp=a.timestamp, tsa_url=a.tsa)
             r = protect(Image.open(f), opts, key)
             png = a.png or opts.face or opts.edit
             dst = out / (f"{f.stem}_protected" + (".png" if png else ".jpg"))
