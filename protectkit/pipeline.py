@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image
 
 from . import mark, perceptual, proof, safety
+from . import timestamp as tsa
 from .scoring import independent_notes, verdict as _verdict
 
 
@@ -30,6 +31,8 @@ class Options:
     perceptual: bool = True    # 밝고 평평한 영역의 노이즈 줄이기 (low 강도에는 적용 안 함)
     max_side: int = 1280
     sign: bool = True          # 워터마크 + 증명서 (공용 서버 모드에서는 끔)
+    timestamp: bool = False    # 증명서에 RFC 3161 공개 타임스탬프 첨부 (TSA 에 해시만 전송, 인터넷 필요)
+    tsa_url: str = tsa.DEFAULT_TSA
     label: str = ""
 
 
@@ -58,6 +61,16 @@ def _edit_shield(targets: Sequence[str]):
         from .edit import EditShield
         _cache[k] = EditShield(targets)
     return _cache[k]
+
+
+def stamp_note(cert: dict, url: str = tsa.DEFAULT_TSA, post=None) -> str:
+    """증명서에 공개 타임스탬프를 붙이고 결과 안내 한 줄을 돌려준다. 실패해도 증명서는 그대로 쓸 수 있다."""
+    try:
+        proof.add_timestamp(cert, url, post=post)
+    except tsa.TimestampError as e:
+        return f"⚠️ 공개 타임스탬프를 붙이지 못했어요 ({e}). 증명서는 그대로 쓸 수 있고, 나중에 `protectkit stamp` 로 다시 시도할 수 있어요"
+    t = cert["timestamp"]["time"].replace("+00:00", " UTC").replace("T", " ")
+    return f"🕒 공개 타임스탬프를 붙였어요 ({t}, {url}) - 이 시각에 증명서가 있었다는 제3자 증거예요"
 
 
 def protect(img: Image.Image, opts: Options, key=None,
@@ -121,6 +134,9 @@ def protect(img: Image.Image, opts: Options, key=None,
                      if det.found and det.owner_id == owner.hex() else "⚠️ 워터마크 확인에 실패했어요")
         res.proof = proof.make_cert(arr, key, opts.label, done + ["watermark"])
         notes.append("✅ 전자서명된 원본 증명서를 만들었어요 (.proof.json - 따로 보관하세요)")
+        if opts.timestamp:
+            step(0.96, "공개 타임스탬프 받는 중")
+            notes.append(stamp_note(res.proof, opts.tsa_url))
 
     res.image = Image.fromarray(arr)
     res.notes = notes
